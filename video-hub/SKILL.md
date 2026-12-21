@@ -1,157 +1,156 @@
 ---
 name: video-hub
-description: 用一个入口操作 B站 / 抖音 / 小红书 三个国内视频平台（YouTube 代码已就绪，等代理）。统一 8 个动词：info 元信息、subtitle 字幕或文案、comments 评论、download 下载、search 搜索、user 作者、trending 热榜、write 写操作（B站三连/评论/弹幕/动态/投稿，小红书图文发布）。统一 JSON 输出契约 + 五档错误码（UNSUPPORTED/NEED_SETUP/NEED_LOGIN/NETWORK/PARSE），做不到的能力显式报错并给替代路径，不返回假数据。当用户贴了 B站/抖音/小红书链接，要查信息、取字幕文案、下素材、搜内容、看热榜、发内容时使用；不再按平台切 skill。
+description: 一个入口收素材 + 整理素材。国内七个来源：B站、抖音、小红书、微信公众号、知乎、GitHub（视频号只能读标题/封面，会明确报错），YouTube 等代理。9 个动词：info 元信息、subtitle 字幕或正文、comments 评论、download 下载、search 搜索、user 作者、trending 热榜、digest 整理（清洗正文→抽要点/金句→识别钩子-冲突-反转-落点→打标签→指纹去重→归档 Markdown）、write 写操作。统一 JSON 契约 + 五档错误码，做不到就明确报 UNSUPPORTED 并给替代路径，不返回假数据。
 author: WorkBuddy
-version: "1.1.0"
+version: "2.0.0"
 tags:
   - video
   - bilibili
   - douyin
   - xiaohongshu
-  - youtube
-  - download
-  - subtitle
+  - wechat
+  - zhihu
+  - github
+  - digest
+  - knowledge-base
   - agent-skill
 ---
 
-# video-hub —— 国内三平台，一套动词
+# video-hub —— 七个来源，一套动词，附整理
 
-**一个入口，三个平台（YouTube 备用），同一份输出格式。** 平台由链接自动识别。
+**收 + 整，一个入口。** 平台由链接自动识别，Agent 不用记各家的命令。
 
 ```powershell
-python scripts/vh.py info      "https://www.bilibili.com/video/BV1GJ411x7h7"
-python scripts/vh.py info      "https://www.douyin.com/video/7577614489533680959"
-python scripts/vh.py info      "https://www.xiaohongshu.com/explore/6b23ad2a000000000c00ce2e?xsec_token=..."
-python scripts/vh.py search    "comfyui 教程" --max 5
-python scripts/vh.py doctor
+vh info   "https://www.bilibili.com/video/BV1GJ411x7h7"                 # 收：它是什么
+vh digest "https://mp.weixin.qq.com/s/xxx" --to "C:\知识库\原始资料"    # 整：变成能用的东西
+vh doctor                                                              # 先跑这个，看谁真能用
 ```
 
-Windows 可直接用 `scripts\vh.cmd`。**干活前先跑 `vh doctor`**，它会告诉你哪些平台现在真能用。
+## 一、七个来源（2026-12-21 实测）
 
-## 一、当前范围（按你的选择：只做国内版）
-
-| 平台 | 状态 | 靠什么跑 |
+| 平台 | 走什么 | 状态 |
 |---|---|---|
-| B站 | **全量可用**，含写操作与投稿 | 桥接 `bilibili-full` 的 `bili.py`（零重复实现） |
-| 抖音 | **读全可用**（无需登录），写不可用 | 分享页 `_ROUTER_DATA` SSR 数据 |
-| 小红书 | **读全可用**，写限图文 | 常驻无头 Edge 读页面 `__INITIAL_STATE__` |
-| YouTube | 代码就绪，本机不通 | yt-dlp；需代理后启用 |
+| B站 | 桥接 `bilibili-full/scripts/bili.py` | **全量**，含三连/评论/弹幕/投稿 |
+| 抖音 | 分享页 `_ROUTER_DATA`（免登录、免签名） | 读全可用（评论/搜索平台不给） |
+| 小红书 | 常驻无头 Edge 读 `__INITIAL_STATE__` | 读全可用（评论/发布走 `xhs` CLI） |
+| 微信公众号 | 直接抓文章 HTML（`#js_content`） | **正文全可用**，免登录 |
+| 知乎 | 无头 Edge 读渲染后 DOM | 单篇可读；热榜/搜索需 `vh login zhihu` |
+| GitHub | `api.github.com`（有 token 更稳） | 仓库/README/issues/搜索/热榜全通 |
+| 视频号 | 只能拿分享页标题/封面 | **正文和视频拿不到，会明确报错** |
+| YouTube | yt-dlp | 代码就绪，本机需代理 |
 
-## 二、8 个动词
+## 二、9 个动词
 
-| 动词 | 作用 | 用法 |
-|---|---|---|
-| `info` | 元信息：标题/作者/时长/播放/简介 | `vh info <链接或ID>` |
-| `subtitle` | 字幕或文案正文（`--srt` 存文件） | `vh subtitle <链接> --srt a.srt` |
-| `comments` | 评论列表（`--max N`） | `vh comments <链接> --max 30` |
-| `download` | 下载视频/图片/封面 | `vh download <链接> --out D:\素材` |
-| `search` | 平台内搜索 | `vh search "关键词" --platform bilibili` |
-| `user` | 作者资料 / 频道近期作品 | `vh user <mid 或 主页链接>` |
-| `trending` | 热榜 / 热门 / 发现页 | `vh trending --platform xiaohongshu` |
-| `write` | 写操作，`--action` 指定动作 | `vh write --action like <链接>` |
+| 动词 | 作用 |
+|---|---|
+| `info` | 标题/作者/时长/播放/简介 |
+| `subtitle` | 字幕或正文（`--srt` 存文件） |
+| `comments` | 评论（GitHub 上是 issue 流） |
+| `download` | 视频/图片/封面/release |
+| `search` | 站内搜索（不指定平台时多平台并发） |
+| `user` | 作者/频道 |
+| `trending` | 热榜/推荐流 |
+| **`digest`** | **整理**：清洗→要点→金句→结构→标签→去重→归档 |
+| `write` | 写操作，`--action`（B站为主） |
 
-**`search` / `trending` 不指定 `--platform` 时三平台一起跑**，结果按平台分组，各自 `ok` 独立。
+## 三、整理（digest）到底怎么整
 
-平台识别：`bilibili.com`/`b23.tv`/`BV…`/`av…`、`douyin.com`/`v.douyin.com`、`xiaohongshu.com`/`xhslink.com`、`youtube.com`/`youtu.be`。
+收集只是把东西搬回来；**整理是把它变成三个月后还能用的形状**。固定五步，全程本地规则，不调大模型、不花钱、可复现：
 
-## 三、能力矩阵（本机实测，2026-12-21）
+**① 清洗**（`adapters/organize.py: clean_text`）
+去 emoji / 去 URL / 抽出 `#话题` 单列 / 删掉整行的"点赞关注私信"话术 / 压空行 / 去重复行；Markdown 文档先剥标记（否则要点会抽到 `###` 标题和代码行）。
 
-| 动词 | B站 | 抖音 | 小红书 | YouTube |
-|---|---|---|---|---|
-| info | ✅ | ✅ 免登录 | ✅ | ⚠️ 需代理 |
-| subtitle | ✅ 字幕+SRT | ✅ 取文案 | ✅ 取正文 | ⚠️ 需代理 |
-| comments | ✅ | ❌ 需签名 | ⚠️ 用 `xhs` CLI | ❌ 需 API Key |
-| download | ✅ DASH 合并 | ✅ 无水印 | ✅ 图片/视频 | ⚠️ 需代理 |
-| search | ✅ | ❌ | ✅ | ⚠️ 需代理 |
-| user | ✅ | ❌ | ✅ | ⚠️ 需代理 |
-| trending | ✅ 热门 | ❌ | ✅ 发现页 | ⚠️ 需代理 |
-| write | ✅ 三连/评论/弹幕/动态/投稿 | ❌ 需开放平台 | ⚠️ 用 `xhs post` | ❌ 需 OAuth |
+**② 抽要点**（`keypoints`）
+句子打分：结论词（总之/建议/关键是）+3，因果（因为/所以/结果）+2，转折（但/却/没想到）+2，含数字 +1.2，长度 15~70 字 +1，靠前 +0.8；再做相似度去重（字符 bigram Jaccard > 0.55 丢弃），取 top5。
 
-✅ = 实测通过　⚠️ = 代码就绪、走另一条路　❌ = 平台不提供，永久做不到
+**③ 抽金句**（`quotes`）
+6~30 字、含情绪或对比、去重后最多 3 条。
 
-## 四、输出契约
+**④ 识别结构**（短剧视角）
+按信号词判断 `钩子 / 冲突 / 反转 / 落点` 四段有没有、靠哪些词，并记下开头句、结尾句。这一步是给"这段内容能不能改成短剧"做判断用的。
 
-成功：
+**⑤ 打标签 + 归档**
+13 个类目词典（情感/家庭/职场/悬疑/爽文/美食/旅行/知识/AI/带货/宠物/健康…）；长文要求命中 2 个词才贴标签，避免一个"猫"字就贴上"宠物"。
+
+归档规则：
+
+- 文件名 `<平台>-<标题前24字>-<日期>.md`，同名自动加 `-2`
+- 头部 YAML front matter：title / platform / source / author / collected / fingerprint / tags
+- 正文分段：**一句话 → 要点 → 金句 → 结构表 → 原文 → 给 AI 的加工提示**
+- 去重键 `fingerprint = sha1(平台 + 作品ID + 正文前300字)`，登记在 `~/.video-hub/index.json`；重复整理直接返回原路径，`--force` 才重写
+
+```powershell
+vh digest <链接> --to "C:\Users\你\Documents\知识库\原始资料"   # 落盘
+vh digest <链接> --dry                                        # 只打印，不写
+vh digest <链接> --force                                      # 已存在也重写
+```
+
+## 四、登录（扫码一次，长期有效）
+
+```powershell
+vh login xiaohongshu   # 小红书：web_session
+vh login douyin        # 抖音：可选（读内容其实不需要）
+vh login zhihu         # 知乎：z_c0，热榜/搜索要用
+```
+
+登录态都在 `~/.video-hub/edge-profile`（独立 Edge 配置，不动你日常浏览器）。
+B站不用这条（复用 `~/.bilibili-cli/credential.json`）；公众号和 GitHub 不需要登录。
+
+## 五、输出契约
 
 ```json
-{"ok": true, "platform": "xiaohongshu", "verb": "info", "target": "...",
- "data": {"title": "...", "author": "...", "like": "523", "...": "..."}, "elapsed_ms": 5200}
+{"ok": true, "platform": "wechat", "verb": "digest", "target": "...",
+ "data": {"keypoints": ["..."], "tags": ["AI", "知识"],
+          "structure": {"钩子": {"有": true}},
+          "path": "D:\\知识库\\微信公众号-xxx-2026-12-21.md", "duplicate": false}}
 ```
 
-失败（**没有 half data**）：
-
-```json
-{"ok": false, "platform": "douyin", "verb": "comments", "code": "UNSUPPORTED",
- "error": "抖音评论接口需要 a_bogus 签名…", "hint": "需要评论：用浏览器打开该视频页"}
-```
+失败时没有半成品数据：
 
 | code | 含义 | Agent 该做什么 |
 |---|---|---|
-| `UNSUPPORTED` | 平台本身没这能力 | 换路径（蝴蝶 CLI / GUI / 开放平台），别重试 |
-| `NEED_SETUP` | 缺上游工具 | 按 `hint` 装 |
-| `NEED_LOGIN` | 缺登录态 | 跑 `vh login <platform>` 扫码，别猜 |
-| `NETWORK` | 网络不通 | YouTube 需代理；其余重试 |
-| `PARSE` | 上游结构变了 | 平台改版，检查 `adapters/<platform>.py` |
+| `UNSUPPORTED` | 平台不提供 | 换路径，别重试 |
+| `NEED_SETUP` | 缺上游工具 | 按 hint 装 |
+| `NEED_LOGIN` | 缺登录态 | `vh login <platform>` |
+| `NETWORK` | 网络不通 | 代理 / 换网 |
+| `PARSE` | 平台改版 | 改对应 adapter |
 
-退出码：`0` 成功 / `1` 一般错误 / `3` UNSUPPORTED / `4` NEED_SETUP / `5` NEED_LOGIN / `6` NETWORK / `7` PARSE。
+退出码：`0 / 1 / 3 / 4 / 5 / 6 / 7` = 成功 / 一般错误 / UNSUPPORTED / NEED_SETUP / NEED_LOGIN / NETWORK / PARSE。
 
-## 五、登录（扫码一次，长期有效）
+## 六、能力矩阵
 
-```powershell
-python scripts/vh.py login xiaohongshu   # 弹窗出二维码，扫码后自动收 Cookie
-python scripts/vh.py login douyin
-```
+| 动词 | B站 | 抖音 | 小红书 | 公众号 | 知乎 | GitHub | 视频号 |
+|---|---|---|---|---|---|---|---|
+| info | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 只有标题 |
+| subtitle | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ README | ❌ |
+| comments | ✅ | ❌ | ⚠️ xhs | ❌ | ❌ | ✅ issues | ❌ |
+| download | ✅ | ✅ | ✅ | ✅ 图 | ✅ 图 | ✅ release | ❌ |
+| search | ✅ | ❌ | ✅ | ❌ | ⚠️ 需登录 | ✅ | ❌ |
+| user | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ❌ |
+| trending | ✅ | ❌ | ✅ | ❌ | ⚠️ 需登录 | ✅ | ❌ |
+| digest | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 只有标题 |
+| write | ✅ | ❌ | ⚠️ xhs | ❌ | ❌ | ❌ | ❌ |
 
-- 登录态保存在 `~/.video-hub/edge-profile`（独立 Edge 配置，不碰你平时用的浏览器）。
-- **B站不需要这条**：它复用 `bilibili-full` 的 `~/.bilibili-cli/credential.json`。
-- **抖音也不需要**：`info/subtitle/download` 走分享页，免登录即可。
+## 七、六个坑（都踩过）
 
-## 六、写操作
-
-```powershell
-# B站（点赞/收藏/稍后再看已实测闭环）
-python scripts/vh.py write --action like    <链接>
-python scripts/vh.py write --action coin    <链接> --n 2
-python scripts/vh.py write --action fav     <链接>
-python scripts/vh.py write --action triple  <链接>
-python scripts/vh.py write --action follow  <链接> --mid <UID>
-# B站（有公开后果，先确认）
-python scripts/vh.py write --action comment <链接> --text "…"
-python scripts/vh.py write --action danmaku <链接> --text "…" --at 12.5
-python scripts/vh.py write --action dynamic --text "…"
-python scripts/vh.py write --action upload  --file D:\a.mp4 --title "标题" --tid 21 --check
-```
-
-小红书发图文走 `xhs` CLI（它自带签名浏览器）：
-
-```powershell
-xhs post "标题" --image a.jpg --image b.jpg --content "正文"
-```
-
-## 七、四个坑（都踩过）
-
-1. **yt-dlp 的抖音解析已经废了**：它调 `/aweme/v1/web/aweme/detail/`，必须 a_bogus 签名，登录了也空。本 skill 改读分享页 SSR，绕开签名。
-2. **抖音 `playwm` 改成 `play` 会 403**：实测只有 `aweme/v1/play/?video_id=…&ratio=1080p&line=0` 能给无水印 206/200（`ratio=720p` 也 403）。
-3. **Chrome/Edge 的 Cookie 数据库解不开**（DPAPI + App-Bound 加密）。所以登录态不走"读 Cookie 文件"，而是让无头 Edge 自己带着登录态跑，需要导出时才用 CDP 取明文。
-4. **Edge profile 是独占的**：同一个 `~/.video-hub/edge-profile` 不能被两个 Edge 同时占用，调试时要先关掉前一个。
+1. **yt-dlp 的抖音解析已废**（缺 a_bogus 签名），改读分享页 SSR；`playwm` → `play` 会 403，唯一可用的是 `aweme/v1/play/?ratio=1080p`。
+2. **Chrome/Edge 的 Cookie 库解不开**（DPAPI + App-Bound 加密），所以登录态靠浏览器自己带着跑，要导出才用 CDP 取明文。
+3. **Edge profile 独占**：同一个 `~/.video-hub/edge-profile` 不能被两个 Edge 同时占用。
+4. **小红书视频流键名从 h264/h265 换成了 EF4/EF5/EF6/EF7**，认键名就下不到；现在不认键名，按 `defaultStream → avgBitrate` 取最优档。
+5. **公众号正文在 `#js_content` 里，但必须用浏览器 UA**，否则拿到的是"环境异常"页。
+6. **知乎热榜/搜索要登录**，单篇回答匿名可读。
 
 ## 八、加一个新平台
 
-1. 复制 `adapters/douyin.py`（纯 HTTP）或 `adapters/xiaohongshu.py`（走浏览器）作模板。
-2. 在 `adapters/__init__.py` 的 `ADAPTERS` 加一行。
-3. `vh doctor` + 一条真实链接验证，再更新 `references/platforms.md`。
+1. 复制 `adapters/wechat.py`（纯 HTTP）或 `adapters/zhihu.py`（走浏览器）当模板
+2. 在 `adapters/__init__.py` 的 `ADAPTERS` 加一行，并在 `IMPLEMENTED` 里声明它真做了哪些动词
+3. `vh doctor` + 一条真实链接验证，再更新 `references/platforms.md`
 
-`vh.py` 与本文档不用改。
+`vh.py`、整理逻辑、文档结构都不用改。
 
-## 九、逃生口
+## 相关
 
-```powershell
-python scripts/vh.py raw bilibili status       # 透传 bili.py
-python scripts/vh.py raw xiaohongshu ...       # 透传上游 CLI
-```
-
-## 相关文件
-
-- `references/platforms.md` —— 每平台实现方式、实测证据、边界
-- `references/troubleshooting.md` —— 报错文本 → 处理动作
+- `references/platforms.md` —— 每平台实现、实测证据、边界
+- `references/troubleshooting.md` —— 报错 → 动作
 - `INSTALL.md` —— 从零安装与登录
+- 配套：`video-craft`（本地 FFmpeg 加工）、`bilibili-full`（B站底座）
