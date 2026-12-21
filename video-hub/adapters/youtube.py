@@ -254,14 +254,19 @@ class YouTube(YtDlp):
         except NeedSetup as e:
             checks.append({"check": "yt-dlp", "ok": False, "detail": e.message, "hint": e.hint})
             return {"platform": self.name, "ready": False, "checks": checks}
-        # 网络可达性：YouTube 在国内必须走代理
+        # 网络可达性：必须做完整 TLS 握手才算通（TCP 能连上不代表能取到数据，
+        # 实测 www.youtube.com 的 443 端口 TCP 可连、TLS 被重置）
         import socket
+        import ssl
         try:
-            socket.create_connection(("www.youtube.com", 443), timeout=6).close()
-            checks.append({"check": "network", "ok": True, "detail": "www.youtube.com:443 可达"})
-        except OSError as e:
+            ctx = ssl.create_default_context()
+            with socket.create_connection(("www.youtube.com", 443), timeout=8) as sock:
+                with ctx.wrap_socket(sock, server_hostname="www.youtube.com") as ss:
+                    ss.getpeercert()
+            checks.append({"check": "network", "ok": True, "detail": "www.youtube.com TLS 握手成功"})
+        except Exception as e:
             checks.append({"check": "network", "ok": False,
-                           "detail": f"连不上 www.youtube.com（{e.__class__.__name__}）",
+                           "detail": f"www.youtube.com 不可用（{e.__class__.__name__}: {str(e)[:80]}）",
                            "hint": "国内直连被墙，需要代理；没有代理时 YouTube 相关动词全部不可用"})
         return {"platform": self.name, "ready": all(c["ok"] for c in checks), "checks": checks}
 
