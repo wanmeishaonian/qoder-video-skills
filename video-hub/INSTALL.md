@@ -107,7 +107,6 @@ python scripts/vh.py trending --platform xiaohongshu --max 3
 | 知乎（单篇） | 什么都不用 | 匿名可读正文；热榜/搜索要登录 |
 | 知乎（热榜/搜索） | `vh login zhihu` 扫码一次 | Cookie 存进 `~/.video-hub/edge-profile` |
 | GitHub | 可选 `GITHUB_TOKEN` | 不设 60 次/小时，设了 5000 次/小时 |
-| 视频号 | — | 公开环境只能读标题/封面，其余会明确报错 |
 
 ```powershell
 vh login zhihu          # 弹窗出二维码，扫完自动收 z_c0
