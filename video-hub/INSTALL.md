@@ -95,3 +95,32 @@ python scripts/vh.py trending --platform xiaohongshu --max 3
 
 > 注意：同一时间只能有一个进程占用 `~/.video-hub/edge-profile`。
 > `vh` 会自己管生命周期；手工调试时先关掉残留的 Edge 再跑。
+
+---
+
+## 9. v2.0 新增：更渠道与整理
+
+### 新增渠道
+| 渠道 | 需要什么 | 说明 |
+|---|---|---|
+| 微信公众号 | 什么都不用 | 直接贴 `mp.weixin.qq.com/s/...` 链接即可 |
+| 知乎（单篇） | 什么都不用 | 匿名可读正文；热榜/搜索要登录 |
+| 知乎（热榜/搜索） | `vh login zhihu` 扫码一次 | Cookie 存进 `~/.video-hub/edge-profile` |
+| GitHub | 可选 `GITHUB_TOKEN` | 不设 60 次/小时，设了 5000 次/小时 |
+| 视频号 | — | 公开环境只能读标题/封面，其余会明确报错 |
+
+```powershell
+vh login zhihu          # 弹窗出二维码，扫完自动收 z_c0
+setx GITHUB_TOKEN "ghp_xxx"   # 可选，提高 GitHub 限流额度
+```
+
+### 整理（digest）
+```powershell
+vh digest <链接> --to "C:\Users\<你>\Documents\知识库\原始资料"
+vh digest <链接> --dry        # 只打印 Markdown，不落盘
+vh digest <链接> --force      # 已整理过也重写
+```
+
+- 索引：`~/.video-hub/index.json`（指纹 → 文件路径），删了这个文件等于重置去重
+- 产物：`<平台>-<标题>-<日期>.md`，带 front matter 与「给 AI 的加工提示」
+- 默认输出目录：`~/Downloads/video-hub/digest`
