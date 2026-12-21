@@ -1,41 +1,54 @@
 # video-hub
 
-**B站 / 抖音 / 小红书（YouTube 备用）统一命令行入口：8 个动词，一份 JSON。**
+**七个来源收素材 + 整理成能用的东西。一个命令入口，一份 JSON。**
 
 ```powershell
-vh info      <链接>                    # 元信息
-vh subtitle  <链接> --srt a.srt        # 字幕 / 文案 / 正文
+vh doctor                               # 先看谁真能用
+vh info      <链接>                      # 元信息
+vh subtitle  <链接> --srt a.srt          # 字幕 / 正文
 vh comments  <链接> --max 30
 vh download  <链接> --out D:\素材
-vh search    "关键词"                   # 不指定平台时三平台并发
+vh search    "关键词"                     # 不指定平台时多平台并发
 vh user      <作者>
 vh trending
+vh digest    <链接> --to <目录>           # 整理：清洗→要点→金句→结构→标签→去重→归档
+vh login     xiaohongshu | douyin | zhihu
 vh write     --action like <链接>
-vh login     xiaohongshu               # 扫码一次，登录态长期有效
-vh doctor                              # 逐平台自检
 ```
 
-## 能力真相表（2026-12-21 实测）
+## 能干什么（2026-12-21 实测）
 
-| 动词 | B站 | 抖音 | 小红书 | YouTube |
-|---|---|---|---|---|
-| info | ✅ | ✅ 免登录 | ✅ | ⚠️ 需代理 |
-| subtitle | ✅ 字幕+SRT | ✅ 文案 | ✅ 正文 | ⚠️ 需代理 |
-| comments | ✅ | ❌ 需签名 | ⚠️ 用 `xhs` CLI | ❌ 需 API Key |
-| download | ✅ JSON+DASH | ✅ 无水印 | ✅ 图片/视频 | ⚠️ 需代理 |
-| search | ✅ | ❌ | ✅ | ⚠️ 需代理 |
-| user | ✅ | ❌ | ✅ | ⚠️ 需代理 |
-| trending | ✅ | ❌ | ✅ 发现页 | ⚠️ 需代理 |
-| write | ✅ 三连/评论/弹幕/动态/投稿 | ❌ 需开放平台 | ⚠️ `xhs post` | ❌ 需 OAuth |
+| 平台 | info | 正文 | 评论 | 下载 | 搜索 | 作者 | 热榜 | 整理 |
+|---|---|---|---|---|---|---|---|---|
+| B站 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 抖音 | ✅ | ✅ | ❌ 签名 | ✅ | ❌ | ❌ | ❌ | ✅ |
+| 小红书 | ✅ | ✅ | ⚠️ xhs | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 微信公众号 | ✅ | ✅ | ❌ | ✅ 图 | ❌ | ❌ | ❌ | ✅ |
+| 知乎 | ✅ | ✅ | ❌ | ✅ 图 | ⚠️ 登录 | ✅ | ⚠️ 登录 | ✅ |
+| GitHub | ✅ | ✅ README | ✅ issues | ✅ release | ✅ | ✅ | ✅ | ✅ |
+| 视频号 | ⚠️ 标题 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ |
+| YouTube | ⚠️ 代理 | ⚠️ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 
-## 三个平台各自的实现路线
+## 五条实现路线
 
 | 平台 | 路线 | 为什么 |
 |---|---|---|
-| B站 | 桥接 `bilibili-full/scripts/bili.py`（subprocess + JSON 直通） | wbi 签名、设备指纹、风控退避都已验证，零重复实现 |
-| 抖音 | 纯 HTTP 读分享页 `iesdouyin.com/share/video/<id>/` 的 `_ROUTER_DATA` | yt-dlp extractor 因缺 a_bogus 签名已失效；分享页免签名免登录 |
-| 小红书 | 常驻无头 Edge（CDP）读页面 `__INITIAL_STATE__` | 所有接口要 x-s 签名；让浏览器自己签名最稳 |
-| YouTube | yt-dlp | 标准做法，本机需代理 |
+| B站 | 桥接 `bilibili-full`（subprocess + JSON 直通） | wbi 签名/风控/设备指纹已验证，零重复 |
+| 抖音 | 纯 HTTP 读分享页 `_ROUTER_DATA` | yt-dlp extractor 缺 a_bogus 已失效；分享页免签名免登录 |
+| 小红书 / 知乎 | 常驻无头 Edge + CDP 读页面状态 / DOM | 接口要 `x-s` / 签名，让浏览器自己签最稳 |
+| 微信公众号 | 纯 HTTP 抓 `#js_content` | 服务端渲染，免登录 |
+| GitHub | `api.github.com` | 结构化 JSON，最稳 |
+
+## 整理（digest）怎么整
+
+```
+info + 正文 ─► 清洗(去emoji/话题/话术/去重) ─► 要点(打分+相似去重) ─► 金句
+            ─► 结构(钩子/冲突/反转/落点) ─► 标签(13类词典) ─► 指纹去重 ─► Markdown
+```
+
+- 全本地规则，不调大模型、零成本、可复现
+- 去重键 `sha1(平台 + ID + 正文前300字)`，索引 `~/.video-hub/index.json`
+- 产物带 YAML front matter + 「给 AI 的加工提示」，可直接喂知识库或 Agent
 
 ## 结构
 
@@ -45,12 +58,13 @@ video-hub/
 ├── INSTALL.md
 ├── scripts/vh.py            # CLI + 契约 + doctor + login
 ├── adapters/
-│   ├── base.py              # 契约、五档错误、Netscape 导出
-│   ├── _browser.py          # 常驻无头 Edge + CDP 桥（小红书用）
-│   ├── bilibili.py          # 桥接 bilibili-full
-│   ├── douyin.py            # 分享页 SSR（纯标准库）
-│   ├── xiaohongshu.py       # 浏览器状态读取
-│   └── youtube.py           # yt-dlp（含 VTT→SRT）
+│   ├── base.py              # 契约、五档错误
+│   ├── organize.py          # 整理引擎（清洗/要点/金句/结构/标签）
+│   ├── store.py             # 归档 + 指纹去重 + index.json
+│   ├── digest.py            # 整理编排（跨平台复用）
+│   ├── _browser.py          # 常驻无头 Edge + CDP 桥
+│   ├── bilibili.py  douyin.py  xiaohongshu.py  youtube.py
+│   ├── wechat.py    zhihu.py   github.py       shipinhao.py
 └── references/
     ├── platforms.md
     └── troubleshooting.md
@@ -58,14 +72,12 @@ video-hub/
 
 ## 依赖
 
-- Python 3.9+（`vh.py` 纯标准库；无头桥需要 `websocket-client`）
-- B站：`bilibili-full`（`VH_BILI` 或默认路径）
-- 小红书：本机 Edge（登录一次）
-- YouTube：`yt-dlp` + 代理
+Python 3.9+（标准库为主）、`websocket-client`（浏览器桥）、本机 Edge；
+B站需 `bilibili-full`；YouTube 需 `yt-dlp` + 代理。
 
 详见 `INSTALL.md`。
 
 ## 与 Agent Reach 的关系
 
-Agent Reach 是**安装器 + 配置器 + 诊断器**；video-hub 是**运行时统一层**。
-它把工具装上，video-hub 把它们变成同一种调用方式。两者互补，不冲突。
+Agent Reach 是**安装器 + 配置器 + 诊断器**（宽而浅，基本只读）；
+video-hub 是**运行时统一层 + 整理层**（窄而深、可写、可归档）。互补，不冲突。
