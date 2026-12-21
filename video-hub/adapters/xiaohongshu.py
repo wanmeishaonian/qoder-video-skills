@@ -40,6 +40,32 @@ def _as_list(v):
     return v if isinstance(v, list) else []
 
 
+def _pick_video(vd: dict) -> str:
+    """从 note.video.media.stream 里挑一个能下的地址。
+
+    2026-12 实测：流分组键已从 h264/h265/av1 换成 EF4/EF5/EF6/EF7，
+    每个分组是一组带 masterUrl 的码率档。做法是不认键名，统一收集后按
+    defaultStream → avgBitrate 排序取最优，兼容新旧两种命名。
+    """
+    media = vd.get("media") or {}
+    stream = media.get("stream") or {}
+    if not isinstance(stream, dict):
+        stream = {}
+    cands = []
+    order = ["h264", "h265", "av1"]
+    groups = [(k, stream[k]) for k in order if k in stream]
+    groups += [(k, v) for k, v in stream.items() if k not in order]
+    for _, arr in groups:
+        for it in _as_list(arr):
+            if isinstance(it, dict) and it.get("masterUrl"):
+                cands.append(it)
+    if not cands:
+        return ""
+    cands.sort(key=lambda x: (1 if x.get("defaultStream") else 0,
+                              x.get("avgBitrate") or 0, x.get("size") or 0))
+    return cands[-1]["masterUrl"] or ""
+
+
 class Xiaohongshu(Adapter):
     name = "xiaohongshu"
     label = "小红书"
@@ -117,17 +143,12 @@ class Xiaohongshu(Adapter):
         ii = n.get("interactInfo") or {}
         imgs = n.get("imageList") or []
         vd = n.get("video") or {}
-        stream = ((vd.get("media") or {}).get("stream") or {})
-        vurl = ""
-        for codec in ("h264", "h265", "av1"):
-            arr = stream.get(codec) or []
-            if arr:
-                vurl = arr[0].get("masterUrl") or arr[0].get("backupUrls", [""])[0]
-                if vurl:
-                    break
+        vurl = _pick_video(vd)
+        desc = (n.get("desc") or "").strip()
+        title = (n.get("title") or "").strip() or (desc.split("\n")[0][:40] if desc else "（无标题）")
         return {
-            "id": nid, "title": n.get("title") or "",
-            "desc": (n.get("desc") or "")[:2000],
+            "id": nid, "title": title,
+            "desc": desc[:2000],
             "author": (n.get("user") or {}).get("nickname"),
             "author_id": (n.get("user") or {}).get("userId"),
             "type": "video" if vurl else "image",
