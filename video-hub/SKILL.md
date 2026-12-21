@@ -1,6 +1,6 @@
 ---
 name: video-hub
-description: 一个入口收素材 + 整理素材。国内七个来源：B站、抖音、小红书、微信公众号、知乎、GitHub（视频号只能读标题/封面，会明确报错），YouTube 等代理。9 个动词：info 元信息、subtitle 字幕或正文、comments 评论、download 下载、search 搜索、user 作者、trending 热榜、digest 整理（清洗正文→抽要点/金句→识别钩子-冲突-反转-落点→打标签→指纹去重→归档 Markdown）、write 写操作。统一 JSON 契约 + 五档错误码，做不到就明确报 UNSUPPORTED 并给替代路径，不返回假数据。
+description: 一个入口收素材 + 整理素材。国内六个来源：B站、抖音、小红书、微信公众号、知乎、GitHub，YouTube 等代理。9 个动词：info 元信息、subtitle 字幕或正文、comments 评论、download 下载、search 搜索、user 作者、trending 热榜、digest 整理（清洗正文→抽要点/金句→识别钩子-冲突-反转-落点→打标签→指纹去重→归档 Markdown）、write 写操作。统一 JSON 契约 + 五档错误码，做不到就明确报 UNSUPPORTED 并给替代路径，不返回假数据。
 author: WorkBuddy
 version: "2.0.0"
 tags:
@@ -16,7 +16,7 @@ tags:
   - agent-skill
 ---
 
-# video-hub —— 七个来源，一套动词，附整理
+# video-hub —— 六个来源，一套动词，附整理
 
 **收 + 整，一个入口。** 平台由链接自动识别，Agent 不用记各家的命令。
 
@@ -26,7 +26,7 @@ vh digest "https://mp.weixin.qq.com/s/xxx" --to "C:\知识库\原始资料"    #
 vh doctor                                                              # 先跑这个，看谁真能用
 ```
 
-## 一、七个来源（2026-12-21 实测）
+## 一、六个来源（2026-12-21 实测）
 
 | 平台 | 走什么 | 状态 |
 |---|---|---|
@@ -36,7 +36,6 @@ vh doctor                                                              # 先跑�
 | 微信公众号 | 直接抓文章 HTML（`#js_content`） | **正文全可用**，免登录 |
 | 知乎 | 无头 Edge 读渲染后 DOM | 单篇可读；热榜/搜索需 `vh login zhihu` |
 | GitHub | `api.github.com`（有 token 更稳） | 仓库/README/issues/搜索/热榜全通 |
-| 视频号 | 只能拿分享页标题/封面 | **正文和视频拿不到，会明确报错** |
 | YouTube | yt-dlp | 代码就绪，本机需代理 |
 
 ## 二、9 个动词
@@ -119,17 +118,17 @@ B站不用这条（复用 `~/.bilibili-cli/credential.json`）；公众号和 Gi
 
 ## 六、能力矩阵
 
-| 动词 | B站 | 抖音 | 小红书 | 公众号 | 知乎 | GitHub | 视频号 |
-|---|---|---|---|---|---|---|---|
-| info | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 只有标题 |
-| subtitle | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ README | ❌ |
-| comments | ✅ | ❌ | ⚠️ xhs | ❌ | ❌ | ✅ issues | ❌ |
-| download | ✅ | ✅ | ✅ | ✅ 图 | ✅ 图 | ✅ release | ❌ |
-| search | ✅ | ❌ | ✅ | ❌ | ⚠️ 需登录 | ✅ | ❌ |
-| user | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ❌ |
-| trending | ✅ | ❌ | ✅ | ❌ | ⚠️ 需登录 | ✅ | ❌ |
-| digest | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 只有标题 |
-| write | ✅ | ❌ | ⚠️ xhs | ❌ | ❌ | ❌ | ❌ |
+| 动词 | B站 | 抖音 | 小红书 | 公众号 | 知乎 | GitHub |
+|---|---|---|---|---|---|---|
+| info | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| subtitle | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ README |
+| comments | ✅ | ❌ | ⚠️ xhs | ❌ | ❌ | ✅ issues |
+| download | ✅ | ✅ | ✅ | ✅ 图 | ✅ 图 | ✅ release |
+| search | ✅ | ❌ | ✅ | ❌ | ⚠️ 需登录 | ✅ |
+| user | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ |
+| trending | ✅ | ❌ | ✅ | ❌ | ⚠️ 需登录 | ✅ |
+| digest | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| write | ✅ | ❌ | ⚠️ xhs | ❌ | ❌ | ❌ |
 
 ## 七、六个坑（都踩过）
 
