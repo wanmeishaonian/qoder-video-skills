@@ -6,7 +6,7 @@
 
 | Skill | 一句话 | 文件 |
 |---|---|---|
-| **video-hub** | 一个入口收素材：B站 / 抖音 / 小红书 / 微信公众号 / 视频号 / 知乎 / GitHub，8 个动词 + 整理（digest） | 14+ |
+| **video-hub** | 一个入口收素材：B站 / 抖音 / 小红书 / 微信公众号 / 知乎 / GitHub，9 个动词 + 整理（digest） | 20 |
 | **bilibili-full** | B站完整 CLI（wbi 签名、投稿、三连、弹幕），video-hub 的 B 站底座 | 8 |
 | **video-craft** | 本地 FFmpeg 加工：剪辑、转码、字幕烧录、关键帧、批量处理 | 4 |
 
@@ -43,7 +43,6 @@ python video-craft\scripts\batch_process.py in\ out\ "-c:v libx264 -crf 23"
 | 抖音 | ✅ | ✅ | ❌ 签名 | ✅ | ❌ | ❌ | ❌ | ❌ |
 | 小红书 | ✅ | ✅ | ⚠️ xhs | ✅ | ✅ | ✅ | ✅ | ⚠️ xhs |
 | 微信公众号 | ✅ | ✅ | ❌ | ✅ 图片 | ⚠️ | ✅ | ❌ | ❌ |
-| 视频号 | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ |
 | 知乎 | ✅ | ✅ | ❌ | ⚠️ | ⚠️ | ✅ | ⚠️ | ❌ |
 | GitHub | ✅ | ✅ README | ⚠️ issue | ✅ release | ✅ | ✅ | ✅ | ❌ |
 
