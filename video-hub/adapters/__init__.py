@@ -12,14 +12,13 @@ from __future__ import annotations
 from .bilibili import Bilibili
 from .douyin import Douyin
 from .github import GitHub
-from .shipinhao import Shipinhao
 from .wechat import Wechat
 from .xiaohongshu import Xiaohongshu
 from .youtube import YouTube
 from .zhihu import Zhihu
 
 # 顺序即匹配优先级：先长域名后短域名，避免被更宽泛的规则抢走
-ADAPTERS = [Wechat(), Shipinhao(), Zhihu(), GitHub(),
+ADAPTERS = [Wechat(), Zhihu(), GitHub(),
             Bilibili(), Douyin(), Xiaohongshu(), YouTube()]
 
 BY_NAME = {a.name: a for a in ADAPTERS}
@@ -30,7 +29,6 @@ ALIASES = {
     "dy": "douyin", "抖音": "douyin",
     "xhs": "xiaohongshu", "red": "xiaohongshu", "小红书": "xiaohongshu",
     "wx": "wechat", "weixin": "wechat", "公众号": "wechat", "微信": "wechat",
-    "sph": "shipinhao", "视频号": "shipinhao",
     "zh": "zhihu", "知乎": "zhihu",
     "gh": "github", "码": "github",
 }
@@ -68,5 +66,4 @@ IMPLEMENTED = {
     "wechat": ("info", "subtitle", "download"),
     "zhihu": ("info", "subtitle", "download", "user", "trending", "search"),
     "github": ("info", "subtitle", "comments", "download", "search", "user", "trending"),
-    "shipinhao": ("info", "subtitle"),
 }
