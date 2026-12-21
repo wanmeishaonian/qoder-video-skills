@@ -1,147 +1,280 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-adapters/xiaohongshu.py —— 小红书适配器。
+adapters/xiaohongshu.py —— 小红书适配器（走常驻无头 Edge 的页面状态，不自己拼签名）。
 
-小红书没有可直连的公开接口：网页与 App 接口都要 `x-s`/`x-t` 签名 + 登录 Cookie，
-签名由 JS 运行时生成，纯 Python 复刻会随版本失效。所以这里不自己签名，而是
-**委托给上游 CLI**（xhs-cli / agent-reach 的 xiaohongshu 通道），并用
-「按候选命令形态依次尝试」的方式兼容不同版本的子命令命名。
+小红书所有接口都要 `x-s`/`x-t` 签名 + 登录 Cookie，签名由页面 JS 生成。
+所以这里不重造签名，而是**让浏览器自己渲染页面，再从 `window.__INITIAL_STATE__`
+里把结构化数据取出来**——浏览器已经登录、已经签好名，我们只负责读。
 
-没有上游 CLI 或没有 Cookie 时，明确返回 NEED_SETUP / NEED_LOGIN，
-而不是伪造一个看起来成功的结果。
+实测可用（2026-12-21，账号已登录）：
+  info / subtitle / download（图片+视频）/ search / trending(发现页推荐流)
+不可用：
+  comments（不在 SSR 状态里，单独接口要签名）、write（发笔记要走 xhs-cli 的浏览器），
+  都显式报 UNSUPPORTED 并给替代路径。
 """
 
 from __future__ import annotations
 
-import os
-import shutil
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
-from .base import (Adapter, NeedLogin, NeedSetup, Parse, Unsupported,
-                   default_download_dir, json_or_raise, need_bin, run)
+from ._browser import Browser
+from .base import (Adapter, NeedLogin, Network, Parse, Unsupported,
+                   default_download_dir, safe_name)
 
-CLI_CANDIDATES = ("xhs", "xiaohongshu", "xhs-cli")
-COOKIE_PATHS = (
-    Path.home() / ".video-hub" / "cookies" / "xiaohongshu.txt",
-    Path.home() / ".xhs" / "cookie.txt",
-    Path.home() / ".agent-reach" / "cookies" / "xiaohongshu.txt",
-)
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
-
-def find_cli() -> str | None:
-    for c in CLI_CANDIDATES:
-        p = shutil.which(c)
-        if p:
-            return p
-    return None
+UNWRAP = ("const uw=(v)=>{if(v&&typeof v==='object'&&('_rawValue'in v||'_value'in v||'value'in v))"
+          "{return v._rawValue??v._value??v.value;}return v;};")
 
 
-def find_cookie() -> Path | None:
-    for p in COOKIE_PATHS:
-        if p.exists() and p.read_text(encoding="utf-8", errors="ignore").strip():
-            return p
-    return None
+def _as_list(v):
+    v = v or []
+    if isinstance(v, dict):
+        v = v.get("_rawValue") or v.get("_value") or v.get("value") or []
+    return v if isinstance(v, list) else []
 
 
 class Xiaohongshu(Adapter):
     name = "xiaohongshu"
     label = "小红书"
+    domains = ("xiaohongshu.com", "xhslink.com")
 
+    # -- 识别 --------------------------------------------------------------
     def match(self, target: str) -> bool:
         t = target.lower()
         return "xiaohongshu.com" in t or "xhslink.com" in t
 
-    # -- 上游准备 ----------------------------------------------------------
-    def _cli(self) -> str:
-        cli = find_cli()
-        if not cli:
-            raise NeedSetup(
-                "未安装小红书上游 CLI（xhs-cli）",
-                "任选其一：`agent-reach add xiaohongshu`（推荐，含登录引导）"
-                " 或 `uv tool install xhs-cli`；装完执行一次登录，把 Cookie 写到 "
-                f"{COOKIE_PATHS[0]}")
-        return cli
+    def normalize(self, target: str) -> str:
+        t = (target or "").strip()
+        if "xhslink.com" in t.lower():
+            try:
+                req = urllib.request.Request(t, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    t = r.geturl() or t
+            except Exception:
+                pass
+        return t
 
-    def _try(self, variants: list[list[str]], timeout: int = 120):
-        cli = self._cli()
-        last = ""
-        for args in variants:
-            rc, out, err = run([cli, *args], timeout=timeout)
-            blob = (out or "") + (err or "")
-            if any(k in blob.lower() for k in ("not logged", "login", "未登录", "请先登录", "401")):
-                raise NeedLogin("小红书未登录", f"运行 `{cli} login` 扫码，或把浏览器 Cookie 写入 {COOKIE_PATHS[0]}")
-            if rc == 0 and (out or "").strip():
-                try:
-                    return json_or_raise(out, "xhs-cli")
-                except Parse:
-                    return {"raw_text": out.strip()[:8000], "command": " ".join(args)}
-            last = blob.strip()[:400]
-        raise Parse(f"xhs-cli 所有候选命令都失败：{last}")
+    @staticmethod
+    def _ids(url: str) -> tuple[str, str]:
+        m = re.search(r"/(?:explore|discovery/item|item)/([0-9a-zA-Z]{16,})", url)
+        nid = m.group(1) if m else ""
+        if not nid:
+            m2 = re.fullmatch(r"[0-9a-zA-Z]{16,}", url)
+            nid = m2.group(0) if m2 else ""
+        mt = re.search(r"[?&]xsec_token=([^&]+)", url)
+        xsec = urllib.parse.unquote(mt.group(1)) if mt else ""
+        return nid, xsec
 
-    # -- 动词 --------------------------------------------------------------
+    def _note_url(self, target: str) -> tuple[str, str]:
+        nid, xsec = self._ids(self.normalize(target))
+        if not nid:
+            raise Unsupported(f"认不出小红书笔记 ID：{target}",
+                              "传 xiaohongshu.com/explore/<id> 或 xhslink.com 短链")
+        u = f"https://www.xiaohongshu.com/explore/{nid}"
+        if xsec:
+            u += f"?xsec_token={xsec}&xsec_source=pc_feed"
+        return nid, u
+
+    # -- 页面状态 ----------------------------------------------------------
+    def _detail(self, target: str) -> tuple[str, dict]:
+        nid, url = self._note_url(target)
+        b = Browser.get()
+        b.open(url, wait=3.5)
+        raw = b.js(
+            "(()=>{try{" + UNWRAP +
+            "const s=window.__INITIAL_STATE__;if(!s||!s.note)return null;"
+            "const m=uw(s.note.noteDetailMap)||{};const ks=Object.keys(m);"
+            "const k=(" + repr(nid) + " in m)? " + repr(nid) + " : ks.find(x=>x&&x.length>10);"
+            "if(!k)return 'NOKEY';const e=m[k]||{};const n=uw(e.note)||e;"
+            "if(!n||!n.noteId&&!n.title&&!n.desc)return 'EMPTY';"
+            "const seen=new WeakSet();return JSON.stringify(n,(kk,v)=>{"
+            "if(typeof v==='object'&&v!==null){if(seen.has(v))return undefined;seen.add(v);}"
+            "if(typeof v==='function')return undefined;return v;});}catch(e){return 'ERR:'+e.message}})()")
+        if not raw or raw in ("NOKEY", "EMPTY"):
+            raise Unsupported("这条笔记没有渲染出详情（可能需要登录或笔记已删除）",
+                              "先在浏览器里确认能打开该链接")
+        if isinstance(raw, str) and raw.startswith("ERR:"):
+            raise Parse(raw[:300])
+        import json
+        try:
+            data = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError:
+            raise Parse("笔记状态序列化失败")
+        if not data:
+            raise NeedLogin("小红书登录态失效", "重跑一次扫码登录，把 Cookie 写回 ~/.video-hub/cookies/xiaohongshu.txt")
+        return nid, data
+
+    # -- info --------------------------------------------------------------
     def info(self, target: str, **kw):
-        return self._try([["note", target, "--json"], ["read", target, "--json"],
-                          ["info", target], ["read", target]])
+        nid, n = self._detail(target)
+        ii = n.get("interactInfo") or {}
+        imgs = n.get("imageList") or []
+        vd = n.get("video") or {}
+        stream = ((vd.get("media") or {}).get("stream") or {})
+        vurl = ""
+        for codec in ("h264", "h265", "av1"):
+            arr = stream.get(codec) or []
+            if arr:
+                vurl = arr[0].get("masterUrl") or arr[0].get("backupUrls", [""])[0]
+                if vurl:
+                    break
+        return {
+            "id": nid, "title": n.get("title") or "",
+            "desc": (n.get("desc") or "")[:2000],
+            "author": (n.get("user") or {}).get("nickname"),
+            "author_id": (n.get("user") or {}).get("userId"),
+            "type": "video" if vurl else "image",
+            "like": ii.get("likedCount"), "collect": ii.get("collectedCount"),
+            "comment": ii.get("commentCount"), "share": ii.get("shareCount"),
+            "images": [i.get("urlDefault") for i in imgs if i.get("urlDefault")][:12],
+            "video_url": vurl,
+            "tags": [t.get("name") for t in (n.get("tagList") or []) if t.get("name")],
+            "time": n.get("time"),
+        }
 
+    # -- subtitle（小红书没有字幕轨，正文就是"字幕"） ----------------------
     def subtitle(self, target: str, srt: str | None = None, **kw):
         d = self.info(target)
-        text = (d.get("desc") or d.get("content") or d.get("raw_text") or "").strip()
+        text = (d.get("desc") or "").strip()
         if not text:
-            raise Unsupported("这篇笔记没有可提取的正文")
+            raise Unsupported("这篇笔记没有正文")
         if srt:
-            p = Path(srt); p.parent.mkdir(parents=True, exist_ok=True)
+            p = Path(srt)
+            p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
-            return {"saved": str(p), "chars": len(text)}
+            return {"saved": str(p), "kind": "note_text", "chars": len(text)}
         return {"kind": "note_text", "chars": len(text), "text": text}
 
-    def comments(self, target: str, max: int = 20, **kw):
-        return self._try([["comments", target, "--limit", str(max), "--json"],
-                          ["comment", target, "--json"],
-                          ["comments", target]])
-
+    # -- download ----------------------------------------------------------
     def download(self, target: str, out: str | None = None, **kw):
-        d = str(out or default_download_dir(self.name))
-        Path(d).mkdir(parents=True, exist_ok=True)
-        return self._try([["download", target, "--out", d], ["dl", target, "-o", d]], timeout=600)
+        d = self.info(target)
+        base = safe_name((d.get("title") or d.get("desc") or "xhs")[:40]) + "_" + d["id"]
+        folder = Path(out) if out else default_download_dir(self.name)
+        folder.mkdir(parents=True, exist_ok=True)
 
+        def fetch(u: str) -> bytes:
+            req = urllib.request.Request(u, headers={"User-Agent": UA,
+                                                     "Referer": "https://www.xiaohongshu.com/"})
+            try:
+                with urllib.request.urlopen(req, timeout=40) as r:
+                    return r.read()
+            except (urllib.error.URLError, OSError) as e:
+                raise Network(f"素材下载失败：{e}")
+
+        if d.get("video_url"):
+            p = folder / f"{base}.mp4"
+            p.write_bytes(fetch(d["video_url"]))
+            return {"kind": "video", "file": str(p), "bytes": p.stat().st_size}
+        files = []
+        for i, u in enumerate(d.get("images") or [], 1):
+            p = folder / f"{base}_{i}.jpg"
+            p.write_bytes(fetch(u))
+            files.append(str(p))
+        if not files:
+            raise Unsupported("这篇笔记没有可下载的图片")
+        return {"kind": "images", "dir": str(folder), "files": files}
+
+    # -- search ------------------------------------------------------------
     def search(self, query: str, max: int = 10, **kw):
-        return self._try([["search", query, "--limit", str(max), "--json"],
-                          ["search", query]])
+        import json
+        import urllib.parse as up
+        b = Browser.get()
+        url = "https://www.xiaohongshu.com/search_result?" + up.urlencode(
+            {"keyword": query, "source": "web_explore_feed"})
+        b.open(url, wait=4)
+        raw = b.js(
+            "(()=>{try{" + UNWRAP +
+            "const s=window.__INITIAL_STATE__;if(!s||!s.search)return null;"
+            "const f=uw(s.search.feeds)||[];"
+            "return JSON.stringify(f.slice(0," + str(max) + ").map(x=>({"
+            "id:x.id,title:((x.noteCard||{}).displayTitle)||'',"
+            "user:(((x.noteCard||{}).user)||{}).nickname,"
+            "type:(x.noteCard||{}).type,like:((x.noteCard||{}).interactInfo||{}).likedCount,"
+            "xsec:x.xsecToken})));}catch(e){return 'ERR:'+e.message}})()")
+        if not raw:
+            raise Parse("搜索页没拿到 feeds（可能触发风控或未登录）")
+        if isinstance(raw, str) and raw.startswith("ERR:"):
+            raise Parse(raw[:300])
+        items = json.loads(raw) if isinstance(raw, str) else raw
+        return {"query": query, "results": items}
 
-    def user(self, target: str, **kw):
-        return self._try([["user", target, "--json"], ["user", target]])
-
+    # -- trending：发现页推荐流 -------------------------------------------
     def trending(self, max: int = 20, **kw):
-        raise Unsupported("小红书无公开热榜接口", "用 `vh raw xiaohongshu <原生命令>` 或浏览器 GUI")
+        import json
+        b = Browser.get()
+        b.open("https://www.xiaohongshu.com/explore", wait=3.5)
+        raw = b.js(
+            "(()=>{try{" + UNWRAP +
+            "const s=window.__INITIAL_STATE__;const f=uw(s.feed.feeds)||[];"
+            "return JSON.stringify(f.slice(0," + str(max) + ").map(x=>({"
+            "id:x.id,title:((x.noteCard||{}).displayTitle)||'',"
+            "user:(((x.noteCard||{}).user)||{}).nickname,type:(x.noteCard||{}).type,"
+            "xsec:x.xsecToken})));}catch(e){return 'ERR:'+e.message}})()")
+        if not raw:
+            raise Parse("发现页没拿到推荐流")
+        if isinstance(raw, str) and raw.startswith("ERR:"):
+            raise Parse(raw[:300])
+        items = json.loads(raw) if isinstance(raw, str) else raw
+        return {"source": "xiaohongshu 发现页", "results": items}
+
+    # -- user --------------------------------------------------------------
+    def user(self, target: str, **kw):
+        import json
+        uid = target
+        m = re.search(r"/user/profile/([0-9a-f]{16,})", target)
+        if m:
+            uid = m.group(1)
+        b = Browser.get()
+        b.open(f"https://www.xiaohongshu.com/user/profile/{uid}", wait=3.5)
+        raw = b.js(
+            "(()=>{try{" + UNWRAP +
+            "const s=window.__INITIAL_STATE__;const u=s.user||{};"
+            "const basic=uw(u.userPageData)||uw(u.userInfo)||{};"
+            "const info=basic.basicInfo||basic.userInfo||basic;"
+            "const notes=uw(u.notes)||[];"
+            "return JSON.stringify({user:info,notes:(Array.isArray(notes)?notes.slice(0,10):[])});}"
+            "catch(e){return 'ERR:'+e.message}})()")
+        if not raw:
+            raise Parse("用户页没拿到数据")
+        if isinstance(raw, str) and raw.startswith("ERR:"):
+            raise Parse(raw[:300])
+        return json.loads(raw) if isinstance(raw, str) else raw
+
+    # -- 不做的 ------------------------------------------------------------
+    def comments(self, target: str, max: int = 20, **kw):
+        raise Unsupported("小红书评论是独立接口，需要 x-s 签名，SSR 状态里不带评论",
+                          "需要评论：用 `xhs read <id> --comments`（它自带浏览器签名），或直接看网页")
 
     def write(self, action: str, target: str, **kw):
-        if action in ("post", "publish"):
-            images = kw.get("images") or kw.get("file")
-            title = kw.get("title")
-            body = kw.get("text")
-            if not images or not title:
-                raise Unsupported("小红书发图文需要 --images（逗号分隔）与 --title")
-            cli = self._cli()
-            args = ["post", "--title", title, "--images", images]
-            if body:
-                args += ["--content", body]
-            rc, out, err = run([cli, *args], timeout=300)
-            if rc != 0:
-                blob = (out + err).lower()
-                if "login" in blob or "未登录" in blob:
-                    raise NeedLogin("小红书未登录", f"运行 `{cli} login`")
-                raise Parse(f"xhs-cli 发布失败：{(err or out).strip()[:300]}")
-            return {"posted": True, "output": out.strip()[:1000]}
-        raise Unsupported(f"小红书不支持写操作：{action}",
-                          "仅支持发图文（post）；视频发布 xhs-cli 不提供，需 App 或创作者平台")
+        raise Unsupported(f"小红书写操作（{action}）本适配器不实现：要签名，得走 xhs-cli 自己的浏览器",
+                          "发图文用 `xhs post \"标题\" --image a.jpg --content \"正文\"`；"
+                          "评论/点赞用 `xhs comment` / `xhs like`")
 
+    # -- 自检 --------------------------------------------------------------
     def doctor(self) -> dict:
         checks = []
-        cli = find_cli()
-        checks.append({"check": "xhs-cli", "ok": bool(cli), "detail": cli or "未安装",
-                       "hint": None if cli else "agent-reach add xiaohongshu"})
-        ck = find_cookie()
-        checks.append({"check": "cookie", "ok": bool(ck), "detail": str(ck) if ck else "未提供",
-                       "hint": None if ck else f"登录后写入 {COOKIE_PATHS[0]}"})
-        return {"platform": self.name, "ready": bool(cli and ck), "checks": checks}
+        try:
+            b = Browser.get()
+            b.open("https://www.xiaohongshu.com/explore", wait=3.5)
+            logged = b.js(
+                "(window.__INITIAL_STATE__&&window.__INITIAL_STATE__.user&&"
+                "(window.__INITIAL_STATE__.user.userInfo||window.__INITIAL_STATE__.user.loggedIn))"
+                "?true:false")
+            name = b.js("(()=>{try{const u=window.__INITIAL_STATE__.user;"
+                        "const i=u.userInfo||u.userPageData||{};return (i.nickname||i.basicInfo&&i.basicInfo.nickname)||''}"
+                        "catch(e){return ''}})()")
+            checks.append({"check": "browser", "ok": True, "detail": "无头 Edge 可用"})
+            checks.append({"check": "login", "ok": bool(logged),
+                           "detail": (name or ("已登录" if logged else "未登录")),
+                           "hint": None if logged else "扫码登录一次，Cookie 存进 profile"})
+        except Exception as e:
+            checks.append({"check": "browser", "ok": False,
+                           "detail": f"{e.__class__.__name__}: {str(e)[:100]}"})
+        return {"platform": self.name, "ready": all(c["ok"] for c in checks), "checks": checks}
