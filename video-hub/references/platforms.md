@@ -161,21 +161,7 @@ python scripts/vh.py info "https://www.youtube.com/watch?v=dQw4w9WgXcQ"   # 预�
 
 ---
 
-## 8. 视频号 —— 只能读标题/封面，其余明确报错
-
-**结论（2026-12-21 实测）**：`channels.weixin.qq.com` 分享页在公开浏览器里只返回
-"请在微信客户端打开"，既没有正文也没法解出视频地址；即使拿到 `og:video`，
-地址带时效签名，离开微信环境就 403。
-
-所以适配器只做 `info / subtitle`（能读到时），并且**在 doctor 里就把 `capability` 标成 false**，
-`download/search/comments/user/trending/write` 全部显式 `UNSUPPORTED` 并给出可行替代：
-手机微信分享到「文件传输助手」→ 电脑端落盘 → 交给 `video-craft`。
-
-不伪装成"能抓"，这是刻意的。
-
----
-
-## 9. 整理层（digest）—— 与平台解耦
+## 8. 整理层（digest）—— 与平台解耦
 
 整理逻辑不在适配器里，在 `adapters/organize.py` + `adapters/store.py` + `adapters/digest.py`：
 
