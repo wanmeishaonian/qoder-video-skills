@@ -126,7 +126,44 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str]) -> int:
-    # raw 逃生口：vh raw xiaohongshu note <url> --json
+    # 登录：vh login douyin|xiaohongshu —— 开有头 Edge 扫码，登录态留在 profile 里
+    if len(argv) > 2 and argv[1] == "login":
+        from adapters.base import netscape_text
+        from adapters._browser import Browser
+        plat = {"xhs": "xiaohongshu", "dy": "douyin"}.get(argv[2].lower(), argv[2].lower())
+        CFG = {
+            "xiaohongshu": ("https://www.xiaohongshu.com/explore", "web_session", "小红书"),
+            "douyin": ("https://www.douyin.com/", "sessionid", "抖音"),
+        }
+        if plat not in CFG:
+            return emit({"ok": False, "code": "ERROR",
+                         "error": "login 支持：xiaohongshu | douyin"}, 1)
+        url, cname, label = CFG[plat]
+        b = Browser(headless=False)
+        try:
+            b.open(url, wait=5)
+            shot = b.screenshot(str(Path.home() / ".video-hub" / f"login-{plat}.png"))
+            print(json.dumps({"event": "open", "url": url, "screenshot": shot,
+                              "hint": f"请扫码登录{label}，二维码已截图：{shot}"},
+                             ensure_ascii=False), flush=True)
+            end = time.time() + 300
+            while time.time() < end:
+                ck = b.cookies()
+                if cname in {c["name"] for c in ck}:
+                    text, n = netscape_text(ck, plat)
+                    p = Path.home() / ".video-hub" / "cookies" / f"{plat}.txt"
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text(text, encoding="utf-8")
+                    return emit({"ok": True, "verb": "login", "platform": plat,
+                                 "data": {"logged_in": True, "cookies": n,
+                                          "cookie_file": str(p), "screenshot": shot}})
+                time.sleep(3)
+            return emit({"ok": False, "platform": plat, "verb": "login",
+                         "code": "NEED_LOGIN", "error": "5 分钟内没检测到登录"}, 5)
+        finally:
+            Browser.shutdown()
+
+    # raw 逃生口：vh raw bilibili status / vh raw xiaohongshu ...
     if len(argv) > 1 and argv[1] == "raw":
         if len(argv) < 4:
             return emit({"ok": False, "code": "ERROR",
