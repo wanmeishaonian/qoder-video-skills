@@ -1,6 +1,6 @@
 # video-hub
 
-**七个来源收素材 + 整理成能用的东西。一个命令入口，一份 JSON。**
+**六个来源收素材 + 整理成能用的东西。一个命令入口，一份 JSON。**
 
 ```powershell
 vh doctor                               # 先看谁真能用
@@ -26,7 +26,6 @@ vh write     --action like <链接>
 | 微信公众号 | ✅ | ✅ | ❌ | ✅ 图 | ❌ | ❌ | ❌ | ✅ |
 | 知乎 | ✅ | ✅ | ❌ | ✅ 图 | ⚠️ 登录 | ✅ | ⚠️ 登录 | ✅ |
 | GitHub | ✅ | ✅ README | ✅ issues | ✅ release | ✅ | ✅ | ✅ | ✅ |
-| 视频号 | ⚠️ 标题 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ |
 | YouTube | ⚠️ 代理 | ⚠️ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 
 ## 五条实现路线
@@ -64,7 +63,7 @@ video-hub/
 │   ├── digest.py            # 整理编排（跨平台复用）
 │   ├── _browser.py          # 常驻无头 Edge + CDP 桥
 │   ├── bilibili.py  douyin.py  xiaohongshu.py  youtube.py
-│   ├── wechat.py    zhihu.py   github.py       shipinhao.py
+│   ├── wechat.py    zhihu.py   github.py
 └── references/
     ├── platforms.md
     └── troubleshooting.md
