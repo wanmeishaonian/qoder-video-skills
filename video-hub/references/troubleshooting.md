@@ -1,60 +1,108 @@
-# 报错 → 处理动作
+# 排错手册：报错文本 → 处理动作
 
-先跑 `vh doctor`，多数问题它在 `checks` 里已经点名。下表按实际报错文本索引。
+## 先跑这个
 
-## NEED_SETUP（缺上游工具）
+```powershell
+python scripts/vh.py doctor
+```
 
-| 报错文本 | 原因 | 处理 |
-|---|---|---|
-| `缺少命令行工具 yt-dlp` | 没装 yt-dlp | `uv tool install yt-dlp` |
-| `找不到 bilibili-full 的 bili.py` | B 站桥接目标缺失 | 装 `bilibili-full`，或设 `VH_BILI=<绝对路径>\bili.py` |
-| `未安装小红书上游 CLI（xhs-cli）` | 小红书没有上游 | `agent-reach add xiaohongshu` 或 `uv tool install xhs-cli` |
-| `找不到可执行文件：xhs` | 装了但不在 PATH | 把 uv 的 bin 目录加入 PATH，重开终端 |
+输出里 `ready: false` 的那一项就是根因，不要急着看别的。
 
-## NEED_LOGIN（缺登录态）
+---
 
-| 报错文本 | 平台 | 处理 |
-|---|---|---|
-| `Fresh cookies (not necessarily logged in) are needed` | 抖音 | 导出 Cookie 到 `~/.video-hub/cookies/douyin.txt` |
-| `Bilibili is not logged in` / `bili.py` 报未登录 | B站 | 跑 `bilibili-full` 的 `bili.py login` 扫码 |
-| `小红书未登录` / `请先登录` / `401` | 小红书 | `xhs login` 扫码，或把 Cookie 写入 `~/.video-hub/cookies/xiaohongshu.txt` |
-| `Sign in to confirm you're not a bot` | YouTube | 加 Cookie：`~/.video-hub/cookies/youtube.txt` |
+## NEED_SETUP（退出码 4）
 
-**Cookie 怎么导出**：浏览器装 "Get cookies.txt LOCALLY" 类扩展 → 在该平台页面点导出 →
-存成上面的路径（Netscape 格式）。**不要**用 `--cookies-from-browser`：本机实测
-Edge 报 `Could not copy Chrome cookie database`、Chrome 报 `Failed to decrypt with DPAPI`
-（App-Bound Encryption），这条路走不通，别浪费时间。
-
-## NETWORK（网络不通）
-
-| 报错文本 | 平台 | 处理 |
-|---|---|---|
-| `WinError 10054` / `SSL` 握手失败 / `Unable to download API page` | YouTube | 国内直连被墙，配代理后设 `HTTPS_PROXY` 再试 |
-| `短链还原失败` | 抖音 | 换完整分享链接（`douyin.com/video/<id>`）重试 |
-| `执行超时` | 任意 | 加 `--timeout 600`，或换网络 |
-
-## UNSUPPORTED（平台没这能力）
-
-| 报错文本 | 含义 | 替代 |
-|---|---|---|
-| `抖音评论接口需要 a_bogus 签名 + 登录 Cookie` | 抖音评论读不到 | 浏览器 GUI 打开视频页 |
-| `抖音站内搜索无公开 API` | 抖音搜不了 | `douyin-open-cli` 查已授权作品，或 GUI |
-| `YouTube 评论需要官方 Data API` | YT 评论读不到 | Google Cloud 建项目拿 Key |
-| `小红书无公开热榜接口` | 小红书没热榜 | GUI |
-| `抖音写操作…无法通过公开接口完成` | 抖音不能自动发布 | 开放平台（需企业资质）或 App |
-| `小红书不支持写操作：post 之外的 action` | 小红书只能发图文 | 视频发布走创作者平台 |
-
-## PARSE（上游改版）
-
-| 报错文本 | 处理 |
+| 提示 | 处理 |
 |---|---|
-| `yt-dlp 失败：ERROR: [Douyin] …` 且非 Cookie 问题 | `uv tool update yt-dlp`；仍失败说明摘要逻辑变了，改 `adapters/douyin.py` |
-| `bili.py 输出异常` | 检查 bilibili-full 版本；B 站接口常改字段名 |
-| `xhs-cli 所有候选命令都失败` | 上游子命令改名了，在 `adapters/xiaohongshu.py` 的 `_try` 里加一条候选 |
+| `bilibili-full 不在` | 装到 `~/.workbuddy/skills/bilibili-full`，或设 `$env:VH_BILI` |
+| `缺少 websocket-client` | `python -m pip install websocket-client` |
+| `yt-dlp 不在` | `uv tool install yt-dlp`（仅 YouTube） |
+| `Edge 找不到` | 装 Edge；或设 `$env:VH_EDGE_BIN` 指向 msedge.exe |
+| `ffmpeg 不在` | `winget install Gyan.FFmpeg`（B站音视频合并） |
 
-## 其他
+---
 
-- **`认不出这个链接属于哪个平台`**：用 `--platform bilibili|douyin|xiaohongshu|youtube` 显式指定。
-- **`未知动词`**：`vh --help` 看 8 个动词；`vh platforms` 看平台列表。
-- **想看堆栈**：`$env:VH_DEBUG=1` 后重跑。
-- **透传上游命令**：`vh raw <platform> <上游参数…>`，例如 `vh raw bilibili status`。
+## NEED_LOGIN（退出码 5）
+
+| 平台 | 动作 |
+|---|---|
+| B站 | `bili.py login`（扫码，凭据存 `~/.bilibili-cli`） |
+| 小红书 | `python scripts/vh.py login xiaohongshu`，扫弹出的二维码 |
+| 抖音 | **不需要登录**；`info/subtitle/download` 都走匿名分享页 |
+
+登录态为什么会"自己失效"：Cookie 大约 30 天滚动过期；`vh doctor` 里
+`logged_in: false` 就是需要重扫。
+
+---
+
+## UNSUPPORTED（退出码 3）—— 不是 bug，是平台不给
+
+| 请求 | 现实 | 替代 |
+|---|---|---|
+| 抖音 comments/search/user/trending | 需 a_bogus 签名，签名随前端版本变 | 浏览器 GUI 打开页面读 |
+| 抖音 write | 需抖音开放平台企业资质 | 官方开放平台申请 |
+| 小红书 comments | 评论接口不在 SSR，需签名 | `xhs read <id> --comments` |
+| 小红书 write | 发布/评论需专用签名浏览器 | `xhs post` / `xhs comment` / `xhs like` |
+| YouTube comments | 需 Data API Key | 申请 Key 后扩展适配器 |
+| YouTube write | 需 Google OAuth + 上传审核 | 同上 |
+
+**遇到 UNSUPPORTED 不要重试、不要换参数、不要加 Cookie** —— 一定是另一个路径的事。
+
+---
+
+## NETWORK（退出码 6）
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| YouTube `WinError 10054` | TLS 被重置 | 挂代理，`$env:HTTPS_PROXY` |
+| 抖音/小红书超时 | 出口 IP 被限 | 换网络/等一会/小号 |
+| `SSLError` | 系统证书问题 | 检查系统时间；代理证书 |
+
+---
+
+## PARSE（退出码 7）—— 平台改版了
+
+| 现象 | 定位 |
+|---|---|
+| 抖音 `_ROUTER_DATA` 取不到 | 分享页结构变了，改 `adapters/douyin.py:info` |
+| 小红书 `__INITIAL_STATE__` 空 | 页面改版或未登录，先 `vh doctor --platform xiaohongshu` |
+| B站 `-352` | 风控，`bili.py` 会自动退避；频繁出现就慢下来 |
+| B站 `-403` | 权限不足（大会员/充电专属） |
+
+---
+
+## Edge / 浏览器类
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `profile is already in use` | 同一 profile 被两个 Edge 占用 | 关掉残留 `msedge.exe` 再跑 |
+| `CDP 连不上 9411` | 端口被占或 Edge 启动失败 | 换 `$env:VH_EDGE_PORT`；`VH_DEBUG=1` 看堆栈 |
+| `state() 返回空` | 页面还没渲染完 | 适配器已带 `wait`；网络慢时调大 |
+| 登录窗口不弹二维码 | 页面被拦或 UA 不对 | 看 `~/.video-hub/login-<platform>.png` 截图 |
+
+---
+
+## 抖音下载
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `403 Forbidden` | 用了 `playwm` / `ratio=720p` | 用适配器的 `_pick_play_url()`，别手拼 |
+| 下到 0 字节 | 探测通过但写入失败 | 检查磁盘/路径；重跑会覆盖 |
+| 无音轨 | 图文作品 | 抖音图文只有图片，用 `--images` |
+
+---
+
+## Cookie 相关（已废弃的老办法，别再试）
+
+- `yt-dlp --cookies-from-browser edge` → `Could not copy Chrome cookie database`（数据库被占用 + App-Bound 加密）
+- `yt-dlp --cookies-from-browser chrome` → `Failed to decrypt with DPAPI`
+- 手工复制 `Cookies` 文件 → 解不开
+- **正确做法**：让浏览器自己带登录态跑（`vh login` + `~/.video-hub/edge-profile`），需要导出时走 CDP
+
+---
+
+## 还是不行
+
+1. `$env:VH_DEBUG=1` 重跑，拿到完整堆栈
+2. 把 `doctor` 输出 + 报错原文贴出来
+3. 平台监督：改版通常先坏 `info`，`info` 挂了就是结构变了
