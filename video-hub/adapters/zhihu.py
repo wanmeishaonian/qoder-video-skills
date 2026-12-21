@@ -136,7 +136,7 @@ class Zhihu(Adapter):
         raw = b.js("""(()=>{try{
           const items=Array.from(document.querySelectorAll('a[href*="/question/"]'))
             .map(a=>({title:(a.innerText||'').trim().split('\\n')[0],
-                      url:'https://www.zhihu.com'+a.getAttribute('href')}))
+                      url:a.href||(a.getAttribute('href')||'')}))
             .filter(x=>x.title&&x.title.length>4);
           const seen=new Set();const out=[];
           for(const it of items){if(seen.has(it.url))continue;seen.add(it.url);out.push(it);}
@@ -165,7 +165,8 @@ class Zhihu(Adapter):
           return JSON.stringify(cs);}catch(e){return 'ERR:'+e.message}})()""")
         if isinstance(raw, str) and raw.startswith("ERR:"):
             raise Parse(raw[:300])
-        items = json.loads(raw) if isinstance(raw, str) else raw
+        items = [x for x in (json.loads(raw) if isinstance(raw, str) else raw or [])
+                 if (x.get("url") or "").startswith("http")]
         if not items:
             raise NeedLogin("知乎搜索没返回结果（多为未登录）", "跑一次 `vh login zhihu` 扫码后再搜")
         return {"query": query, "results": items[:max]}
