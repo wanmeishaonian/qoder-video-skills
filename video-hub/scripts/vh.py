@@ -10,6 +10,7 @@ vh.py —— video-hub 统一入口。
     vh search    <关键词>        # 站内搜索
     vh user      <用户/频道>     # 作者/频道
     vh trending                  # 热榜
+    vh digest    <链接> --to <目录>  # 整理：清洗+要点+结构+归档 Markdown
     vh write --action like ...   # 写操作（点赞/投币/发布…）
     vh platforms                 # 四个平台能力矩阵
     vh doctor                    # 逐平台自检
@@ -52,6 +53,7 @@ VERB_HELP = {
     "search": "平台内搜索（--max N）",
     "user": "作者资料或频道近期作品",
     "trending": "热榜/热门列表",
+    "digest": "整理：清洗正文+抽要点/金句/结构/标签，归档成 Markdown（--to 目录、--force 覆盖、--dry 只看不写）",
     "write": "写操作，需 --action",
 }
 
@@ -87,7 +89,7 @@ def pick(platform: str | None, target: str, verb: str = ""):
     if not a:
         raise AdapterError(
             f"认不出这个链接属于哪个平台：{target}",
-            "用 --platform bilibili|douyin|xiaohongshu|youtube 显式指定")
+            "用 --platform bilibili|douyin|xiaohongshu|wechat|zhihu|github|shipinhao|youtube 显式指定")
     return a
 
 
@@ -121,6 +123,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--n", type=int, default=1, help="投币数")
     p.add_argument("--mid", default=None, help="用户UID（关注/取关）")
     p.add_argument("--at", type=float, default=0.0, help="弹幕出现秒数")
+    # digest（整理）
+    p.add_argument("--to", default=None, help="整理稿输出目录（默认 ~/Downloads/video-hub/digest）")
+    p.add_argument("--force", action="store_true", help="已整理过也重新写一份")
+    p.add_argument("--dry", action="store_true", help="只看整理结果，不落盘")
     p.add_argument("--quiet", "-q", action="store_true", help="成功时不打印 data 以外内容")
     return p
 
@@ -130,14 +136,16 @@ def main(argv: list[str]) -> int:
     if len(argv) > 2 and argv[1] == "login":
         from adapters.base import netscape_text
         from adapters._browser import Browser
-        plat = {"xhs": "xiaohongshu", "dy": "douyin"}.get(argv[2].lower(), argv[2].lower())
+        plat = {"xhs": "xiaohongshu", "dy": "douyin", "zh": "zhihu",
+                "wx": "wechat", "gh": "github"}.get(argv[2].lower(), argv[2].lower())
         CFG = {
             "xiaohongshu": ("https://www.xiaohongshu.com/explore", "web_session", "小红书"),
             "douyin": ("https://www.douyin.com/", "sessionid", "抖音"),
+            "zhihu": ("https://www.zhihu.com/signin?next=%2Fhot", "z_c0", "知乎"),
         }
         if plat not in CFG:
             return emit({"ok": False, "code": "ERROR",
-                         "error": "login 支持：xiaohongshu | douyin"}, 1)
+                         "error": "login 支持：xiaohongshu | douyin | zhihu（公众号/GitHub 不需要登录扫码）"}, 1)
         url, cname, label = CFG[plat]
         b = Browser(headless=False)
         try:
@@ -183,16 +191,12 @@ def main(argv: list[str]) -> int:
     t0 = time.time()
 
     if args.verb == "platforms":
-        from adapters.base import Adapter
         rows = []
         for a in reg.ADAPTERS:
-            impl = []
-            for v in a.verbs:
-                fn = getattr(type(a), v, None)
-                if fn is not None and fn is not getattr(Adapter, v, None):
-                    impl.append(v)
+            impl = list(reg.IMPLEMENTED.get(a.name, ()))
             rows.append({"platform": a.name, "label": a.label, "verbs": impl,
-                         "verbs_note": "列出的动词有真实实现，其余会返回 UNSUPPORTED"})
+                         "verbs_note": "列出的动词有真实实现，其余会返回 UNSUPPORTED；"
+                                       "digest（整理）对所有能取到正文的平台通用"})
         return emit({"ok": True, "verb": "platforms",
                      "data": {"platforms": rows,
                               "note": "逐平台连通情况请跑 `vh doctor`；实现细节见 references/platforms.md"}})
@@ -264,6 +268,10 @@ def main(argv: list[str]) -> int:
             data = a.user(target)
         elif verb == "trending":
             data = a.trending(max=args.max)
+        elif verb == "digest":
+            from adapters.digest import digest as run_digest
+            data = run_digest(a, target, to=args.to, force=args.force,
+                              write=not args.dry)
         else:
             data = a.write(args.action, target, text=args.text, title=args.title,
                            file=args.file, images=args.images, tag=args.tag, desc=args.desc,
