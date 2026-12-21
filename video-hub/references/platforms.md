@@ -116,3 +116,72 @@ python scripts/vh.py info "https://www.douyin.com/video/7577614489533680959"
 python scripts/vh.py trending --platform xiaohongshu --max 3
 python scripts/vh.py info "https://www.youtube.com/watch?v=dQw4w9WgXcQ"   # 预期 NETWORK
 ```
+
+---
+
+## 5. 微信公众号（mp.weixin.qq.com）—— 纯 HTTP，免登录
+
+**做法**：直接用浏览器 UA 抓文章 HTML，正文在 `id="js_content"` 容器里；
+标题取 `#activity-name`，作者取 `var nickname`，时间取 `var ct`（unix 秒）。
+正文图片在 `data-src`（不是 `src`，`src` 是占位图）。
+
+**实测**：抓《AI正在血洗短剧行业》成功，标题/作者/3783 字正文，`digest` 出的要点与金句可用。
+
+**做不到**：搜索（要搜狗微信或公众号后台）、评论（要微信环境）、发布（后台）。
+
+**坑**：非浏览器 UA 会被替换成"环境异常"页；文章被删/违规时要能识别并报 `UNSUPPORTED`。
+
+---
+
+## 6. 知乎 —— 无头 Edge 读 DOM
+
+**做法**：裸 HTTP 会 403/风控页，签名随时变，所以让浏览器加载，再用 JS 读
+`.RichText.ztext` 正文、`.QuestionHeader-title` 标题、`.AuthorInfo-name` 作者。
+
+**实测**：`https://www.zhihu.com/question/19550225` 读到标题 + 3352 字正文（匿名可读）。
+热榜 `/hot` 与站内搜索会弹登录框 —— 适配器现在会明确报 `NEED_LOGIN` 并提示 `vh login zhihu`，
+不再返回空列表冒充成功。
+
+**做不到**：评论（签名接口）、发布。
+
+---
+
+## 7. GitHub —— api.github.com
+
+**做法**：`api.github.com` 国内直连可用（`github.com` 网页会超时）。设 `GITHUB_TOKEN`
+把限流从 60/小时提到 5000/小时。
+
+**实测**：仓库 info（星数/语言/topics）、README 正文（3194 字）、热榜（高星且近半年有推送）、
+搜索、issues 全部通。
+
+**映射说明**：`comments` 在 GitHub 上映射成"open issues 列表"（GitHub 没有传统评论）；
+`download` 优先下最新 release 资产，没有就下 `codeload` 的仓库 zip。
+
+**做不到**：写（Issue/Star/Release 需要写权限 token，本适配器只读）。
+
+---
+
+## 8. 视频号 —— 只能读标题/封面，其余明确报错
+
+**结论（2026-12-21 实测）**：`channels.weixin.qq.com` 分享页在公开浏览器里只返回
+"请在微信客户端打开"，既没有正文也没法解出视频地址；即使拿到 `og:video`，
+地址带时效签名，离开微信环境就 403。
+
+所以适配器只做 `info / subtitle`（能读到时），并且**在 doctor 里就把 `capability` 标成 false**，
+`download/search/comments/user/trending/write` 全部显式 `UNSUPPORTED` 并给出可行替代：
+手机微信分享到「文件传输助手」→ 电脑端落盘 → 交给 `video-craft`。
+
+不伪装成"能抓"，这是刻意的。
+
+---
+
+## 9. 整理层（digest）—— 与平台解耦
+
+整理逻辑不在适配器里，在 `adapters/organize.py` + `adapters/store.py` + `adapters/digest.py`：
+
+- 适配器只负责"吐 info 和正文"，整理对所有平台一视同仁
+- 五步：清洗 → 要点 → 金句 → 结构（钩子/冲突/反转/落点）→ 标签
+- 指纹 `sha1(平台+ID+正文前300字)` 去重，索引在 `~/.video-hub/index.json`
+- 落盘为带 front matter 的 Markdown，末尾附"给 AI 的加工提示"
+
+新增平台时**不需要**动整理层；只有当正文来源变化（比如要接视频字幕）才需要实现 `subtitle`。
