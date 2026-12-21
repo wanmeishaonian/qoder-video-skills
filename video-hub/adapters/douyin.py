@@ -128,5 +128,9 @@ class Douyin(YtDlp):
         except OSError as e:
             checks.append({"check": "network", "ok": False,
                            "detail": f"连不上 www.douyin.com（{e.__class__.__name__}）"})
+        ck = self.cookie_file()
+        checks.append({"check": "cookie", "ok": bool(ck),
+                       "detail": str(ck) if ck else "未提供（yt-dlp 会报 Fresh cookies are needed）",
+                       "hint": None if ck else f"导出 Netscape 格式 Cookie 到 {COOKIE_PATHS[0]}"})
         return {"platform": self.name, "ready": all(c["ok"] for c in checks), "checks": checks}
 
