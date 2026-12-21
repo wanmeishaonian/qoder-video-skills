@@ -89,7 +89,7 @@ def pick(platform: str | None, target: str, verb: str = ""):
     if not a:
         raise AdapterError(
             f"认不出这个链接属于哪个平台：{target}",
-            "用 --platform bilibili|douyin|xiaohongshu|wechat|zhihu|github|shipinhao|youtube 显式指定")
+            "用 --platform bilibili|douyin|xiaohongshu|wechat|zhihu|github|youtube 显式指定")
     return a
 
 
