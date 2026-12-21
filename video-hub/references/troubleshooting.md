@@ -106,3 +106,20 @@ python scripts/vh.py doctor
 1. `$env:VH_DEBUG=1` 重跑，拿到完整堆栈
 2. 把 `doctor` 输出 + 报错原文贴出来
 3. 平台监督：改版通常先坏 `info`，`info` 挂了就是结构变了
+
+---
+
+## 新增渠道的常见报错（v2.0）
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 公众号返回"环境异常" | UA 被识别成非浏览器 | 适配器已带浏览器 UA；仍失败就是文章限制 |
+| 公众号 `PARSE: 没找到正文容器` | 文章被删/需验证 | 浏览器里确认能打开 |
+| 知乎 `NEED_LOGIN: 热榜要登录` | 未登录知乎 | `vh login zhihu` 扫码（`z_c0`） |
+| 知乎正文只有几百字 | 回答被折叠 / 需展开 | 换回答链接，或人工展开后重跑 |
+| GitHub `NEED_LOGIN: API 限流` | 未设 token（60/h） | `setx GITHUB_TOKEN <PAT>` |
+| GitHub `UNSUPPORTED: 找不到资源` | 私有仓库/已删除 | 确认仓库存在；私有要 token 权限 |
+| 视频号 `UNSUPPORTED: 请在微信客户端打开` | 平台限制 | 手机分享到文件传输助手，再本地处理 |
+| `digest` 要点抽到标题/代码 | 文档是 Markdown | 已在 `strip_markdown` 处理；若仍出现，检查正文是否含未闭合的 ``` 代码块 |
+| `digest` 返回 `duplicate: true` | 这条整理过 | 正常，返回的是首次路径；要重写加 `--force` |
+| `digest` 标签贴错类目 | 词典命中太宽 | 调 `adapters/organize.py` 的 `CATS`；长文已要求命中 2 个词 |
